@@ -30,6 +30,14 @@ def test_underscore_splits_after_digit():
     assert inflectrs.underscore("Area51Controller") == "area51_controller"
 
 
+def test_underscore_splits_after_non_ascii_decimal():
+    assert inflectrs.underscore("Area٣Controller") == "area٣_controller"
+
+
+def test_underscore_does_not_split_after_non_decimal_digit():
+    assert inflectrs.underscore("Area²Controller") == "area²controller"
+
+
 def test_underscore_turns_dashes_into_underscores():
     assert inflectrs.underscore("Product-Code") == "product_code"
 
