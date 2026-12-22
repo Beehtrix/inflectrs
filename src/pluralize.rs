@@ -42,7 +42,7 @@ const PLURALS: [(&str, &str); 23] = [
 ];
 
 /// Upstream `_irregular(singular, plural)` calls, in call order.
-const IRREGULARS: [(&str, &str); 8] = [
+pub(crate) const IRREGULARS: [(&str, &str); 8] = [
     ("person", "people"),
     ("man", "men"),
     ("human", "humans"),
@@ -54,30 +54,40 @@ const IRREGULARS: [(&str, &str); 8] = [
 ];
 
 /// One `(rule, replacement)` pair compiled for the Rust `regex` crate.
-struct Rule {
+pub(crate) struct Rule {
     regex: Regex,
     replacement: String,
+    at_end: bool,
 }
 
 impl Rule {
-    /// Translate a `$`-terminated Python pattern and `\1` replacement.
-    fn new(pattern: &str, replacement: &str) -> Self {
-        let body = pattern
-            .strip_suffix('$')
-            .expect("every plural rule ends in `$`");
+    /// Translate a Python pattern (usually `$`-terminated) and `\1` replacement.
+    pub(crate) fn new(pattern: &str, replacement: &str) -> Self {
+        let (body, at_end) = match pattern.strip_suffix('$') {
+            Some(body) => (body, true),
+            None => (pattern, false),
+        };
         let body = match body.strip_prefix("(?i)") {
             Some(rest) => format!("(?i){}", python_ignorecase_i(rest)),
             None => body.to_owned(),
         };
+        let anchor = if at_end { r"\z" } else { "" };
         Rule {
-            regex: Regex::new(&format!(r"{body}\z")).expect("valid plural rule"),
+            regex: Regex::new(&format!("{body}{anchor}")).expect("valid inflection rule"),
             replacement: replacement.replace(r"\1", "${1}"),
+            at_end,
         }
     }
 
     /// Python `re.sub(rule, replacement, word)` when the rule matches, where
     /// `$` matches just before a final newline as well as at the very end.
-    fn substitute(&self, word: &str) -> Option<String> {
+    pub(crate) fn substitute(&self, word: &str) -> Option<String> {
+        if !self.at_end {
+            return self
+                .regex
+                .is_match(word)
+                .then(|| self.regex.replace_all(word, &self.replacement).into_owned());
+        }
         let before_newline = word
             .strip_suffix('\n')
             .and_then(|stem| self.regex.captures(stem));
@@ -104,7 +114,7 @@ fn whole<'h>(caps: &Captures<'h>) -> regex::Match<'h> {
 
 /// Under Python's `(?i)`, `i` also matches U+0130 and U+0131, which Unicode
 /// simple case folding (used by the `regex` crate) does not include.
-fn python_ignorecase_i(pattern: &str) -> String {
+pub(crate) fn python_ignorecase_i(pattern: &str) -> String {
     let mut out = String::with_capacity(pattern.len() + 16);
     let mut in_class = false;
     for c in pattern.chars() {
@@ -127,7 +137,7 @@ fn python_ignorecase_i(pattern: &str) -> String {
 }
 
 /// Upstream `caseinsensitive`: `[xX]` for every character.
-fn case_insensitive(s: &str) -> String {
+pub(crate) fn case_insensitive(s: &str) -> String {
     s.chars()
         .map(|c| format!("[{c}{}]", c.to_ascii_uppercase()))
         .collect()
